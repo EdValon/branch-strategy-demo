@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分支策略：現行 vs 改進</title>
+<style>
+  :root{
+    --bg:#f7f7f5; --panel:#ffffff; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb;
+    --bad:#dc2626; --bad-bg:#fef2f2; --good:#16a34a; --good-bg:#f0fdf4; --info:#2563eb; --info-bg:#eff6ff;
+    --warn:#d97706; --warn-bg:#fffbeb;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;align-items:center;gap:24px;padding:14px 24px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:18px;margin:0;font-weight:650}
+  nav{display:flex;gap:6px}
+  nav button{border:1px solid var(--line);background:#fff;padding:7px 14px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--ink)}
+  nav button.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .hint{margin-left:auto;color:var(--muted);font-size:13px}
+  #view{display:grid;grid-template-columns:1fr 380px;gap:16px;padding:16px 24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  #diagram{padding:8px;overflow:auto}
+  svg{width:100%;height:auto;display:block}
+  aside{display:flex;flex-direction:column;gap:12px}
+  .step-box{padding:16px 18px}
+  .step-no{font-size:12px;color:var(--muted);letter-spacing:.04em}
+  .step-title{font-size:17px;font-weight:650;margin:4px 0 10px}
+  .step-desc{font-size:14px;line-height:1.7}
+  .step-desc b{font-weight:650}
+  .tone{border-left:4px solid var(--info);background:var(--info-bg)}
+  .tone.bad{border-left-color:var(--bad);background:var(--bad-bg)}
+  .tone.good{border-left-color:var(--good);background:var(--good-bg)}
+  .tone.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+  .controls{display:flex;gap:8px;padding:12px 14px;align-items:center}
+  .controls button{flex:1;padding:9px 0;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:14px}
+  .controls button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .controls button:disabled{opacity:.35;cursor:default}
+  .progress{display:flex;gap:4px;padding:0 14px 12px}
+  .progress i{flex:1;height:4px;border-radius:2px;background:var(--line);cursor:pointer}
+  .progress i.on{background:var(--ink)}
+  .sec{padding:12px 16px}
+  .sec h3{font-size:13px;color:var(--muted);margin:0 0 8px;font-weight:600}
+  .env{display:grid;grid-template-columns:64px 1fr;gap:6px 10px;font-size:13px}
+  .env span:nth-child(odd){color:var(--muted)}
+  .env .chg{font-weight:650;color:var(--info)}
+  .heads{display:flex;flex-direction:column;gap:7px;font-size:13px}
+  .head-row{display:flex;gap:8px;align-items:flex-start}
+  .head-name{width:96px;flex-shrink:0;font-family:ui-monospace,Consolas,monospace;font-size:12px;padding-top:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{font-size:11.5px;padding:2px 7px;border-radius:10px;border:1px solid;white-space:nowrap}
+  .chip.missing{opacity:.45;border-style:dashed;text-decoration:line-through}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:6px 10px 2px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  /* svg anim */
+  .edge{fill:none;stroke-width:2.4}
+  .edge.back{stroke-dasharray:6 5}
+  .edge.new{stroke-dasharray:1200;stroke-dashoffset:1200;animation:draw .9s ease forwards}
+  .edge.back.new{animation:drawdash .9s ease forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes drawdash{from{opacity:0}to{opacity:1}}
+  .commit.new{transform-box:fill-box;transform-origin:center;animation:pop .5s .35s ease both}
+  @keyframes pop{0%{transform:scale(0);opacity:0}70%{transform:scale(1.35)}100%{transform:scale(1);opacity:1}}
+  .ring{fill:none;stroke-width:2.5}
+  .ring.pulse{transform-box:fill-box;transform-origin:center;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .clabel{font-size:11px;fill:#374151}
+  .lane-label{font-size:12.5px;font-family:ui-monospace,Consolas,monospace;font-weight:600}
+  #cmp{padding:16px 24px;display:none}
+  table{border-collapse:collapse;width:100%;background:#fff;border-radius:12px;overflow:hidden;font-size:14px}
+  th,td{border-bottom:1px solid var(--line);padding:12px 14px;text-align:left;vertical-align:top;line-height:1.6}
+  th{background:#f3f4f6;font-weight:650}
+  td.bad{color:var(--bad)} td.good{color:var(--good)}
+  .key{margin-top:16px;padding:16px 20px;font-size:14px;line-height:1.8}
+  code{font-family:ui-monospace,Consolas,monospace;background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>分支策略：現行 vs 改進</h1>
+  <nav>
+    <button data-tab="old" class="active">① 現行策略</button>
+    <button data-tab="new">② 級聯 release（修正版）</button>
+    <button data-tab="cmp">③ 對比總結</button>
+  </nav>
+  <div class="hint">← → 方向鍵切換步驟，空白鍵自動播放</div>
+</header>
+
+<div id="view">
+  <div class="card" id="diagram">
+    <div class="legend">
+      <span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#555" stroke-width="2.4"/></svg>拉分支 / 合併</span>
+      <span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#16a34a" stroke-width="2.4" stroke-dasharray="6 5"/></svg>修復回合（自動）</span>
+      <span><svg width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="none" stroke="#dc2626" stroke-width="2.5"/></svg>問題點</span>
+      <span><svg width="14" height="14"><circle cx="7" cy="7" r="5.5" fill="none" stroke="#16a34a" stroke-width="2.5"/></svg>改進點</span>
+      <span>橫軸 = 時間</span>
+    </div>
+    <svg id="svg"></svg>
+  </div>
+  <aside>
+    <div class="card">
+      <div class="step-box tone" id="stepBox">
+        <div class="step-no" id="stepNo"></div>
+        <div class="step-title" id="stepTitle"></div>
+        <div class="step-desc" id="stepDesc"></div>
+      </div>
+      <div class="controls">
+        <button id="prev">◀ 上一步</button>
+        <button id="play" class="primary">▶ 播放</button>
+        <button id="next">下一步 ▶</button>
+      </div>
+      <div class="progress" id="progress"></div>
+    </div>
+    <div class="card sec">
+      <h3>各環境目前跑的是</h3>
+      <div class="env" id="env"></div>
+    </div>
+    <div class="card sec">
+      <h3>各分支最新提交「實際包含哪些程式碼」</h3>
+      <div class="heads" id="heads"></div>
+    </div>
+  </aside>
+</div>
+
+<section id="cmp">
+  <table>
+    <thead><tr><th style="width:18%">問題</th><th style="width:38%">現行策略</th><th>級聯 release（修正版）</th></tr></thead>
+    <tbody>
+      <tr><td>N+1 分支從哪裡拉</td><td class="bad">master：看不到 N 版程式碼</td><td class="good">release/N：N 版開發到哪，N+1 就能拿到哪</td></tr>
+      <tr><td>N+1 何時可以開始</td><td>隨時，但基線陳舊</td><td class="good">隨時，不需要等 N 版開發完或測完</td></tr>
+      <tr><td>N 版測試期間的修復</td><td class="bad">上線合回 master 後才流到下游</td><td class="good">CI 自動級聯，當天就到 release/N+1</td></tr>
+      <tr><td>N 版會不會混入 N+1 程式碼</td><td class="bad">N+1 先合入 master，會透過 patch 外洩</td><td class="good">不會。只允許舊 → 新單向流動，用分支保護強制執行</td></tr>
+      <tr><td>master 的含義</td><td class="bad">生產程式碼 + 提前合入的 N+1 程式碼</td><td class="good">嚴格等於生產程式碼</td></tr>
+      <tr><td>週四 patch</td><td class="bad">從 master 拉，可能夾帶 N+1</td><td class="good">流程不變，仍從 master 拉，而且保證乾淨</td></tr>
+      <tr><td>epic（跨多迭代）</td><td>從 master 拉，長期遊離</td><td>從「目前最舊的 release 線」拉，定期 merge 該線；確定目標版本後只合入那條 release</td></tr>
+      <tr><td>dev 分支</td><td colspan="2">不變：一次性集成分支，部署 dev 環境，永不往其他分支合併。</td></tr>
+    </tbody>
+  </table>
+  <div class="card key">
+    <b>相對你現有設計，只改兩點：</b><br>
+    ① N+1 的需求不再「從 master 拉、合入 master」，而是建立 <code>release/N+1</code>（從 <code>release/N</code> 拉），N+1 的 feat 都在這條線上開發和集成；<br>
+    ② CI 設定級聯自動合併：<code>release/N → release/N+1 → release/N+2 …</code>，patch 合回 master 後同樣往下級聯。<br><br>
+    <b>這個模型解決不了的兩種情況（屬於需求耦合，不是分支問題）：</b><br>
+    • <b>feat-x 依賴還沒做完的 feat-b</b>：只能從 feat-b 拉出 feat-x（堆疊分支），等 feat-b 合入後再 rebase，或者兩人先約定介面並行開發。<br>
+    • <b>feat-a 被臨時撤出 N 版</b>：在 release/N 上 revert，revert 會級聯到 N+1。如果 feat-x 依賴 feat-a，就要在 release/N+1 上「revert 那個 revert」，把 feat-a 挪到 N+1。這類高風險需求建議用 feature flag 包起來。<br><br>
+    <b>關於上一版的主幹（main）模型：</b>它要求 N+1 的程式碼在 N 版凍結前不能合入 main，否則就要完全依賴 feature flag 擋住，發版穩定性不可控。在你們「每個版本只含該版本需求」的前提下，不建議使用。<br><br>
+    <b>測試環境：</b>release/N 佔用 test 時，release/N+1 只能在 dev 環境或泳道環境驗證。這是上一輪說的泳道方案要解決的事。
+  </div>
+</section>
+
+<script>
+const TOK = {
+  base:{n:'v(N-1) 線上程式碼', c:'#64748b'},
+  a:{n:'feat-a', c:'#7c3aed'},
+  b:{n:'feat-b', c:'#db2777'},
+  fix:{n:'N 版測試修復', c:'#ea580c'},
+  x:{n:'feat-x（N+1 需求）', c:'#0891b2'},
+  hf:{n:'patch 修復', c:'#b91c1c'},
+};
+const TOK_ORDER = ['base','a','b','fix','x','hf'];
+
+const MODELS = {
+  old: {
+    lanes: [
+      {id:'master', name:'master', c:'#111827'},
+      {id:'patch', name:'release-patch', c:'#b91c1c'},
+      {id:'relN', name:'release/N', c:'#ea580c'},
+      {id:'relN1', name:'release/N+1', c:'#ca8a04'},
+      {id:'fa', name:'feat-a', c:'#7c3aed'},
+      {id:'fb', name:'feat-b', c:'#db2777'},
+      {id:'fx', name:'feat-x', c:'#0891b2'},
+    ],
+    steps: [
+      { title:'起點：master 是線上版本 v(N-1)', tone:'info',
+        desc:'master 目前等於生產上的程式碼。',
+        env:{dev:'—', test:'—', prod:'v(N-1)'},
+        commits:[{id:'m1',lane:'master',t:0,adds:['base'],label:'v(N-1)'}], edges:[] },
+      { title:'迭代 N 開始：從 master 拉出 release/N', tone:'info',
+        desc:'迭代<b>一開始</b>就拉 release/N，之後本迭代的 feat 都從它拉、往它合。<br>release/N 同時充當「開發主線」和「發佈穩定線」兩個角色。',
+        env:{dev:'—', test:'—', prod:'v(N-1)'},
+        commits:[{id:'r1',lane:'relN',t:1,label:'拉出'}], edges:[{from:'m1',to:'r1',type:'branch'}] },
+      { title:'feat-a、feat-b 從 release/N 拉出開發', tone:'info',
+        desc:'同時合入獨立的 dev 分支來部署 dev 環境（dev 不往其他分支合，圖中省略）。',
+        env:{dev:'dev 分支（feat-a, feat-b）', test:'—', prod:'v(N-1)'},
+        commits:[{id:'a1',lane:'fa',t:2,adds:['a']},{id:'a2',lane:'fa',t:3},{id:'b1',lane:'fb',t:2,adds:['b']},{id:'b2',lane:'fb',t:4}],
+        edges:[{from:'r1',to:'a1',type:'branch'},{from:'r1',to:'b1',type:'branch'}] },
+      { title:'feat 合入 release/N，部署 test 環境開始測試', tone:'info',
+        desc:'此時<b>本迭代的全部程式碼只存在於 release/N</b>，master 上一行都沒有。',
+        env:{dev:'dev 分支', test:'release/N', prod:'v(N-1)'},
+        commits:[{id:'r2',lane:'relN',t:5,label:'→ test'}],
+        edges:[{from:'a2',to:'r2',type:'merge'},{from:'b2',to:'r2',type:'merge'}] },
+      { title:'❌ N+1 需求 feat-x 從 master 拉出', tone:'bad',
+        desc:'feat-x 需要基於 N 版的程式碼繼續開發，但 master 上<b>沒有 feat-a / feat-b</b>。<br>看右側「feat-x 包含」：只有 v(N-1)。<br>這就是你同事反饋的問題：要麼等，要麼基於舊程式碼硬寫。',
+        env:{dev:'dev 分支（+ feat-x）', test:'release/N', prod:'v(N-1)'},
+        commits:[{id:'x1',lane:'fx',t:5,adds:['x'],mark:'bad'},{id:'x2',lane:'fx',t:7}],
+        edges:[{from:'m1',to:'x1',type:'branch'}] },
+      { title:'❌ feat-x 提前合入 master', tone:'bad',
+        desc:'master 現在 = 生產程式碼 + <b>尚未經過 test 驗證、也沒上線的</b> N+1 程式碼。<br>master 已經不再代表「線上是什麼」了。',
+        env:{dev:'dev 分支', test:'release/N', prod:'v(N-1)'},
+        commits:[{id:'m2',lane:'master',t:8,label:'混入 N+1',mark:'bad'}],
+        edges:[{from:'x2',to:'m2',type:'merge'}] },
+      { title:'release/N 測試很慢，持續修 bug', tone:'warn',
+        desc:'這些修復都停留在 release/N。<br>feat-x 和 master 都看不到，N+1 繼續在「沒有 N 版、也沒有 N 版修復」的程式碼上開發。',
+        env:{dev:'dev 分支', test:'release/N（測試中…）', prod:'v(N-1)'},
+        commits:[{id:'r3',lane:'relN',t:7,adds:['fix'],label:'fix'},{id:'r4',lane:'relN',t:9,label:'fix'}], edges:[] },
+      { title:'N 版上線，release/N 合回 master', tone:'warn',
+        desc:'直到這一刻，N 版程式碼才第一次進入 master。<br>此時 N 版（含大量修復）和早已合入的 feat-x 第一次相遇，<b>衝突集中爆發</b>，而且合併後的組合從來沒有在 test 上驗證過。',
+        env:{dev:'dev 分支', test:'—', prod:'vN'},
+        commits:[{id:'m3',lane:'master',t:10,label:'N 上線合回',mark:'warn'}],
+        edges:[{from:'r4',to:'m3',type:'merge'}] },
+      { title:'❌ 週四 patch：從 master 拉 release-patch', tone:'bad',
+        desc:'看右側「release-patch 包含」：除了 N 版，<b>還夾帶了 feat-x</b>。<br>這次 patch 上線會把 N+1 的半成品一起帶上生產（除非 feat-x 有開關擋住）。',
+        env:{dev:'dev 分支', test:'release-patch', prod:'vN → vN.1'},
+        commits:[{id:'p1',lane:'patch',t:11,mark:'bad',label:'含 feat-x!'},{id:'p2',lane:'patch',t:12,adds:['hf'],label:'fix'},{id:'m4',lane:'master',t:13,label:'vN.1'}],
+        edges:[{from:'m3',to:'p1',type:'branch'},{from:'p2',to:'m4',type:'merge'}] },
+      { title:'迭代 N+1：從 master 拉 release/N+1', tone:'info',
+        desc:'N+1 終於拿到完整的基線。但從 N 版開測到這裡，N+1 的開發一直被卡住或基於舊程式碼。<br>👉 切到「② 改進策略」看同樣的時間線。',
+        env:{dev:'dev 分支', test:'release/N+1', prod:'vN.1'},
+        commits:[{id:'n1',lane:'relN1',t:14,label:'拉出'}],
+        edges:[{from:'m4',to:'n1',type:'branch'}] },
+    ]
+  },
+
+  new: {
+    missing: { relN:{x:'good'}, master:{x:'good'}, patch:{x:'good'} },
+    lanes: [
+      {id:'master', name:'master / tag', c:'#111827'},
+      {id:'patch', name:'release-patch', c:'#b91c1c'},
+      {id:'relN', name:'release/N', c:'#ea580c'},
+      {id:'relN1', name:'release/N+1', c:'#ca8a04'},
+      {id:'fa', name:'feat-a', c:'#7c3aed'},
+      {id:'fb', name:'feat-b', c:'#db2777'},
+      {id:'fx', name:'feat-x', c:'#0891b2'},
+    ],
+    steps: [
+      { title:'起點：master 只代表生產程式碼', tone:'info',
+        desc:'和你現有設計一樣。<b>唯一鐵律</b>：程式碼只能「舊版本 → 新版本」單向流動，永遠不能反向。',
+        env:{dev:'—', test:'—', prod:'v(N-1)'},
+        commits:[{id:'T0',lane:'master',t:0,adds:['base'],label:'v(N-1)'}], edges:[] },
+      { title:'迭代 N 開始：從 master 拉 release/N', tone:'info',
+        desc:'和現行策略一樣，release/N 是 N 版的集成線，只接收屬於 N 版的 feat。',
+        env:{dev:'—', test:'—', prod:'v(N-1)'},
+        commits:[{id:'R1',lane:'relN',t:1,label:'拉出'}], edges:[{from:'T0',to:'R1',type:'branch'}] },
+      { title:'feat-a、feat-b 從 release/N 拉出開發', tone:'info',
+        desc:'feat-a 工作量小，feat-b 工作量大，要做很久。dev 分支照舊做 dev 環境集成，不往其他分支合。',
+        env:{dev:'dev 分支（feat-a, feat-b）', test:'—', prod:'v(N-1)'},
+        commits:[{id:'a1',lane:'fa',t:2,adds:['a']},{id:'a2',lane:'fa',t:3},{id:'b1',lane:'fb',t:2,adds:['b']},{id:'b2',lane:'fb',t:8}],
+        edges:[{from:'R1',to:'a1',type:'branch'},{from:'R1',to:'b1',type:'branch'}] },
+      { title:'feat-a 先完成，合入 release/N', tone:'info',
+        desc:'feat-b 還在開發中。',
+        env:{dev:'dev 分支', test:'—', prod:'v(N-1)'},
+        commits:[{id:'R2',lane:'relN',t:4}], edges:[{from:'a2',to:'R2',type:'merge'}] },
+      { title:'✅ N+1 需求出現：從 release/N 拉 release/N+1', tone:'good',
+        desc:'關鍵改動：release/N+1 <b>不從 master 拉，而是從 release/N 拉</b>。只要 N+1 有工作要開始，就可以立刻建立，不用等 N 版開發完。<br>feat-x 從 release/N+1 拉出，自然帶著 feat-a。<br><b>這是安全的</b>：N+1 一定在 N 之後上線，到時 feat-a 已經在線上了。',
+        env:{dev:'dev 分支（+ feat-x）', test:'—', prod:'v(N-1)'},
+        commits:[{id:'S1',lane:'relN1',t:5,label:'從 N 拉出',mark:'good'},{id:'X1',lane:'fx',t:6,adds:['x']},{id:'X2',lane:'fx',t:9}],
+        edges:[{from:'R2',to:'S1',type:'branch'},{from:'S1',to:'X1',type:'branch'}] },
+      { title:'✅ feat-b 合入 release/N → 自動級聯到 release/N+1', tone:'good',
+        desc:'release/N 部署 test 開始測試。<br>綠色虛線是 <b>CI 自動級聯合併</b>：release/N 每合入一筆，就自動 merge 進 release/N+1。N+1 隨時都拿得到 N 的最新程式碼，feat-x 只要 merge 一次 release/N+1 就同步了。',
+        env:{dev:'dev 分支', test:'release/N', prod:'v(N-1)'},
+        commits:[{id:'R3',lane:'relN',t:9,label:'→ test'},{id:'S2',lane:'relN1',t:10,label:'級聯'}],
+        edges:[{from:'b2',to:'R3',type:'merge'},{from:'R3',to:'S2',type:'back'}] },
+      { title:'✅ feat-x 比 N 版上線更早完成：只合入 release/N+1', tone:'good',
+        desc:'看右側：release/N 和 master 都顯示「不含 feat-x ✓」。<br>N 版的穩定性完全不受影響。<br>❗ <b>禁止</b>把 release/N+1 或 feat-x 合進 release/N 或 master。可以在 GitLab/Gitea 上用 protected branch 加 MR 來源檢查強制執行。',
+        env:{dev:'dev 分支', test:'release/N（測試中…）', prod:'v(N-1)'},
+        commits:[{id:'S3',lane:'relN1',t:11,label:'合入 x'}],
+        edges:[{from:'X2',to:'S3',type:'merge'}] },
+      { title:'release/N 測試修 bug → 自動級聯', tone:'good',
+        desc:'修復只在 release/N 上做一次，CI 自動帶到 release/N+1。<br>如果有衝突，CI 會開 MR 指派給該 fix 的作者，當天就能處理掉。',
+        env:{dev:'dev 分支', test:'release/N（測試中…）', prod:'v(N-1)'},
+        commits:[{id:'R4',lane:'relN',t:11,adds:['fix'],label:'fix'},{id:'S4',lane:'relN1',t:12,label:'級聯'}],
+        edges:[{from:'R4',to:'S4',type:'back'}] },
+      { title:'✅ N 版上線：release/N 合入 master，打 tag vN', tone:'good',
+        desc:'master 的內容完全等於 test 上驗證過的 release/N，<b>不含 feat-x</b>。<br>release/N 上線後就可以封存刪除。',
+        env:{dev:'dev 分支', test:'—', prod:'vN'},
+        commits:[{id:'T1',lane:'master',t:13,label:'tag vN',mark:'good'}],
+        edges:[{from:'R4',to:'T1',type:'merge'}] },
+      { title:'✅ 週四 patch：照舊從 master 拉', tone:'good',
+        desc:'因為 master 從來沒被提前合入 N+1 的程式碼，<b>你現有的 patch 流程完全不用改</b>，只會包含 vN 加上本次修復。<br>patch 上線後合回 master，再級聯到 release/N+1。',
+        env:{dev:'dev 分支', test:'release-patch（短暫）', prod:'vN → vN.1'},
+        commits:[{id:'P1',lane:'patch',t:14,mark:'good'},{id:'P2',lane:'patch',t:15,adds:['hf'],label:'fix'},{id:'T2',lane:'master',t:16,label:'tag vN.1'},{id:'S5',lane:'relN1',t:17,label:'級聯'}],
+        edges:[{from:'T1',to:'P1',type:'branch'},{from:'P2',to:'T2',type:'merge'},{from:'T2',to:'S5',type:'back'}] },
+      { title:'✅ release/N+1 成為當前版本，部署 test', tone:'good',
+        desc:'它已經包含 N 版、N 版修復、patch 修復和 feat-x，不需要任何額外合併。<br>如果這時又有 N+2 需求，就從 release/N+1 拉出 release/N+2，循環往復。',
+        env:{dev:'dev 分支', test:'release/N+1', prod:'vN.1'},
+        commits:[{id:'S6',lane:'relN1',t:18,label:'→ test',mark:'good'}],
+        edges:[] },
+    ]
+  }
+};
+
+// ---------- rendering ----------
+const svg = document.getElementById('svg');
+const NS = 'http://www.w3.org/2000/svg';
+const L = {left:150, colW:68, top:30, laneH:58, right:50};
+let tab = 'old', step = 0, timer = null;
+
+function el(name, attrs, parent){ const e=document.createElementNS(NS,name); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
+
+function visible(model, upto){
+  const commits=[], edges=[];
+  model.steps.forEach((s,i)=>{ if(i<=upto){ s.commits.forEach(c=>commits.push({...c,step:i})); s.edges.forEach(e=>edges.push({...e,step:i})); }});
+  return {commits, edges};
+}
+
+function computeContents(commits, edges){
+  const byId = Object.fromEntries(commits.map(c=>[c.id,c]));
+  const sorted = [...commits].sort((p,q)=>p.t-q.t || p.step-q.step);
+  const content = {};
+  for(const c of sorted){
+    const set = new Set(c.adds||[]);
+    const prev = sorted.filter(o=>o.lane===c.lane && (o.t<c.t) ).pop();
+    if(prev && content[prev.id]) content[prev.id].forEach(t=>set.add(t));
+    edges.filter(e=>e.to===c.id).forEach(e=>{ (content[e.from]||[]).forEach(t=>set.add(t)); });
+    content[c.id]=set;
+  }
+  return content;
+}
+
+function render(){
+  const model = MODELS[tab];
+  const {commits, edges} = visible(model, step);
+  const allT = model.steps.flatMap(s=>s.commits.map(c=>c.t));
+  const maxT = Math.max(...allT);
+  const W = L.left + maxT*L.colW + L.right + 40;
+  const H = L.top + model.lanes.length*L.laneH;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg.innerHTML='';
+  const laneY = {}; model.lanes.forEach((l,i)=>laneY[l.id]=L.top+i*L.laneH+20);
+  const laneC = Object.fromEntries(model.lanes.map(l=>[l.id,l.c]));
+  const X = t=>L.left+t*L.colW;
+  const byId = Object.fromEntries(commits.map(c=>[c.id,c]));
+
+  // grid
+  for(let t=0;t<=maxT;t++) el('line',{x1:X(t),y1:8,x2:X(t),y2:H-6,stroke:'#f1f1ef','stroke-width':1},svg);
+
+  // lanes
+  model.lanes.forEach(l=>{
+    const cs = commits.filter(c=>c.lane===l.id);
+    const active = cs.length>0;
+    const txt = el('text',{x:14,y:laneY[l.id]+4,class:'lane-label',fill:active?l.c:'#c4c4c4'},svg); txt.textContent=l.name;
+    el('line',{x1:L.left-20,y1:laneY[l.id],x2:W-20,y2:laneY[l.id],stroke:'#eeeeee','stroke-width':1,'stroke-dasharray':'2 4'},svg);
+    if(cs.length>1){
+      const xs = cs.map(c=>X(c.t));
+      el('line',{x1:Math.min(...xs),y1:laneY[l.id],x2:Math.max(...xs),y2:laneY[l.id],stroke:l.c,'stroke-width':3.2,'stroke-linecap':'round'},svg);
+    }
+  });
+
+  // edges
+  edges.forEach(e=>{
+    const a=byId[e.from], b=byId[e.to]; if(!a||!b) return;
+    const x1=X(a.t), y1=laneY[a.lane], x2=X(b.t), y2=laneY[b.lane];
+    const dx = Math.max(x2-x1, 30);
+    const d = `M${x1},${y1} C${x1+dx*0.55},${y1} ${x2-dx*0.55},${y2} ${x2},${y2}`;
+    const color = e.type==='back' ? '#16a34a' : (e.type==='branch' ? laneC[b.lane] : laneC[a.lane]);
+    el('path',{d, class:`edge ${e.type}${e.step===step?' new':''}`, stroke:color, opacity:e.step===step?1:.75},svg);
+  });
+
+  // commits
+  commits.forEach(c=>{
+    const g = el('g',{class:'commit'+(c.step===step?' new':'')},svg);
+    const x=X(c.t), y=laneY[c.lane];
+    el('circle',{cx:x,cy:y,r:c.step===step?8:6.5,fill:'#fff',stroke:laneC[c.lane],'stroke-width':3},g);
+    if(c.mark){
+      const col = c.mark==='bad'?'#dc2626':c.mark==='good'?'#16a34a':'#d97706';
+      el('circle',{cx:x,cy:y,r:14,class:'ring'+(c.step===step?' pulse':''),stroke:col},g);
+    }
+    if(c.label){ const t=el('text',{x, y:y+(c.mark?30:24), 'text-anchor':'middle', class:'clabel'},g); t.textContent=c.label; }
+  });
+
+  // side panel
+  const s = model.steps[step];
+  document.getElementById('stepNo').textContent = `步驟 ${step+1} / ${model.steps.length}`;
+  document.getElementById('stepTitle').textContent = s.title;
+  document.getElementById('stepDesc').innerHTML = s.desc;
+  document.getElementById('stepBox').className = 'step-box tone '+(s.tone||'');
+  const prevEnv = step>0 ? model.steps[step-1].env : {};
+  document.getElementById('env').innerHTML = [['dev','dev 環境'],['test','test 環境'],['prod','生產']]
+    .map(([k,n])=>`<span>${n}</span><span class="${prevEnv[k]!==s.env[k]&&step>0?'chg':''}">${s.env[k]}</span>`).join('');
+
+  const content = computeContents(commits, edges);
+  const heads = model.lanes.map(l=>{
+    const cs = commits.filter(c=>c.lane===l.id).sort((p,q)=>p.t-q.t);
+    if(!cs.length) return '';
+    const set = content[cs[cs.length-1].id];
+    const miss = (model.missing||{})[l.id]||{};
+    const legacyBad = tab==='old' && l.id==='fx' ? {a:'bad',b:'bad'} : {};
+    const want = {...legacyBad, ...miss};
+    const chips = TOK_ORDER.filter(t=>set.has(t) || want[t]).map(t=>{
+      const k=TOK[t];
+      if(set.has(t)) return `<span class="chip" style="color:${k.c};border-color:${k.c}55;background:${k.c}0f">${k.n}</span>`;
+      if(want[t]==='good') return `<span class="chip" style="color:#16a34a;border-color:#16a34a66;border-style:dashed">不含 ${k.n} ✓</span>`;
+      return `<span class="chip missing" style="color:${k.c};border-color:${k.c}55">${k.n}</span>`;
+    }).join('');
+    return `<div class="head-row"><span class="head-name" style="color:${l.c}">${l.name}</span><span class="chips">${chips}</span></div>`;
+  }).join('');
+  document.getElementById('heads').innerHTML = heads;
+
+  // controls
+  document.getElementById('prev').disabled = step===0;
+  document.getElementById('next').disabled = step===model.steps.length-1;
+  document.getElementById('progress').innerHTML = model.steps.map((_,i)=>`<i class="${i<=step?'on':''}" data-i="${i}"></i>`).join('');
+}
+
+function go(n){ const max=MODELS[tab].steps.length-1; step=Math.max(0,Math.min(max,n)); render(); }
+function stop(){ clearInterval(timer); timer=null; document.getElementById('play').textContent='▶ 播放'; }
+function play(){
+  if(timer){ stop(); return; }
+  if(step===MODELS[tab].steps.length-1) step=-1;
+  document.getElementById('play').textContent='⏸ 暫停';
+  go(step+1);
+  timer=setInterval(()=>{ if(step>=MODELS[tab].steps.length-1){ stop(); return; } go(step+1); }, 4200);
+}
+
+document.getElementById('prev').onclick=()=>{stop();go(step-1)};
+document.getElementById('next').onclick=()=>{stop();go(step+1)};
+document.getElementById('play').onclick=play;
+document.getElementById('progress').onclick=e=>{ if(e.target.dataset.i!==undefined){stop();go(+e.target.dataset.i);} };
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  stop();
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));
+  tab=b.dataset.tab;
+  const isCmp = tab==='cmp';
+  document.getElementById('view').style.display = isCmp?'none':'grid';
+  document.getElementById('cmp').style.display = isCmp?'block':'none';
+  if(!isCmp){ step=0; render(); }
+});
+document.addEventListener('keydown',e=>{
+  if(tab==='cmp') return;
+  if(e.key==='ArrowRight'){stop();go(step+1)}
+  else if(e.key==='ArrowLeft'){stop();go(step-1)}
+  else if(e.key===' '){e.preventDefault();play()}
+});
+render();
+</script>
+</body>
+</html>
